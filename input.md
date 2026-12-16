@@ -9,6 +9,10 @@ print("Hello, {{name}}")
 
 Unknown variables are marked with "!!": {{unknown}}
 
+External contents can be included:
+{{var1="hi"}}{{<includes/include1.md}}
+end of included contents.
+
 It also supports some of the Bash features:
 
 - Default value: UNSET is '{{UNSET:-default val}}'

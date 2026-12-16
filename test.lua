@@ -68,6 +68,7 @@ local testcases = {
     ["arr[3],,"] = "efghe",  -- lower case
     ["arr[1]/./A"] = "A56",  -- replace using Lua pattern
     ["arr[3]//[eE]/.."] = "..FGH..",  -- replace all using Lua pattern
+    ["<include.txt"] = "external contents: hello",  -- replace all using Lua pattern
 }
 
 local function repr(v)
