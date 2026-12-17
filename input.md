@@ -1,5 +1,6 @@
 # Hello, {{name}}
 {{type="Markdown":+This is a test {{type}} file.}}
+This file part was generated from *{{__name__}}* template.
 
 It allows to substitute variables in `inline code like this: {{inline}}`
 and in code blocks:

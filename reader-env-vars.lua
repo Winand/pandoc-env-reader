@@ -35,8 +35,8 @@ local include_stack = {}
 -- when either side isn't a number, so they also work on text values.
 -- Add entries here (and, if needed, new operator characters to the
 -- `[=!<>]*` class above) to support more comparisons.
----@param a string|nil
----@param b string|nil
+---@param a? string
+---@param b? string
 local function try_numeric(a, b)
     local na, nb = tonumber(a), tonumber(b)
     if na and nb then return na, nb end
@@ -56,8 +56,8 @@ comparators["="] = comparators["=="]
 comparators["~="] = comparators["!="]
 
 ---@param name string
----@param index string|nil
----@return string|nil
+---@param index? string
+---@return string?
 local function getenv(name, index)
     -- get environment variable by name
     -- supports space separated arrays
@@ -81,8 +81,15 @@ local function getenv(name, index)
     if index < 0 then return items[1 + #items + index] end
 end
 
+---Get the stem of a filename
+---@param filepath string Path to file or file name
+local function stem(filepath)
+    -- with outer parentheses only the first value is returned
+    return (pandoc.path.split_extension(pandoc.path.filename(filepath)))
+end
+
 ---@param name string
----@param index string|nil
+---@param index? string
 ---@param default string
 local function Var_default(name, index, default)
     -- Default value
@@ -91,9 +98,9 @@ local function Var_default(name, index, default)
     return val
 end
 
----@param lhs string|nil
+---@param lhs? string
 ---@param op string
----@param rhs string|nil
+---@param rhs? string
 local function compare(lhs, op, rhs)
     local cmp = comparators[op]
     if cmp == nil then error("Comparator '"..op.."' not supported") end
@@ -103,7 +110,7 @@ end
 ---@param name string
 ---@param index string
 ---@param op string
----@param lit string|nil
+---@param lit? string
 ---@param text string
 local function Var_if_condition(name, index, op, lit, text)
     -- {{VAR:+text}}     -> text if VAR is defined, else ""
@@ -121,8 +128,8 @@ end
 
 ---@param name string
 ---@param index string
----@param offset string|integer|nil
----@param length string|integer|nil
+---@param offset? string|integer
+---@param length? string|integer
 local function Var_substring(name, index, offset, length)
     -- Substring Expansion
     -- https://unix.stackexchange.com/q/144298
@@ -231,7 +238,7 @@ local function Var_include(path)
 end
 
 ---@param path string
----@param base_dir string|nil
+---@param base_dir? string
 local function resolve_path(path, base_dir)
     if base_dir then  -- when `path` is absolute, base_dir is ignored
         path = pandoc.path.join{base_dir, path}
@@ -251,45 +258,45 @@ function replace_var(expr, base_dir)
     if name then return Var_default(name, idx, default) end
     -- Return a specified value if a var is defined or an optional
     -- comparison with variable or literal is true: {{VAR:+text}} or {{VAR=RHS:+text}}
-    ---@type string|nil, string, string, string|nil, string
+    ---@type string?, string, string, string?, string
     local name, idx, op, lit, text = expr:match(patterns.if_condition_lit)
     if name then return Var_if_condition(name, idx, op, lit, text) end
-    ---@type string|nil, string, string, string, string, string
+    ---@type string?, string, string, string, string, string
     local name, idx, op, rhs, rhs_idx, text = expr:match(patterns.if_condition)
     if rhs then lit = getenv(rhs, rhs_idx) end  -- resolve RHS value if expression matched
     if name then return Var_if_condition(name, idx, op, lit, text) end
     -- Substring Expansion
-    ---@type string|nil, string, string, string
+    ---@type string?, string, string, string
     local name, idx, offset, length = expr:match(patterns.substring)
     if name then return Var_substring(name, idx, offset, length) end
     -- Variable length
-    local name, idx = expr:match(patterns.length) ---@type string|nil, string
+    local name, idx = expr:match(patterns.length) ---@type string?, string
     if name then return Var_length(name, idx) end
     -- Remove prefix
-    local name, idx, prefix = expr:match(patterns.prefix) ---@type string|nil, string, string
+    local name, idx, prefix = expr:match(patterns.prefix) ---@type string?, string, string
     if name then return Var_remove_prefix(name, idx, prefix) end
     -- Remove suffix
-    local name, idx, suffix = expr:match(patterns.suffix) ---@type string|nil, string, string
+    local name, idx, suffix = expr:match(patterns.suffix) ---@type string?, string, string
     if name then return Var_remove_suffix(name, idx, suffix) end
     -- Upper case
-    local name, idx, all = expr:match(patterns.uppercase) ---@type string|nil, string, string
+    local name, idx, all = expr:match(patterns.uppercase) ---@type string?, string, string
     if name then return Var_uppercase(name, idx, all) end
     -- Lower case
-    local name, idx, all = expr:match(patterns.lowercase) ---@type string|nil, string, string
+    local name, idx, all = expr:match(patterns.lowercase) ---@type string?, string, string
     if name then return Var_lowercase(name, idx, all) end
     -- Substring replacement
-    ---@type string|nil, string, string, string, string
+    ---@type string?, string, string, string, string
     local name, idx, all, old, new = expr:match(patterns.replace)
     if name then return Var_replace(name, idx, old, new, all) end
     -- Expression is a variable name
-    local name, idx = expr:match(patterns.variable) ---@type string|nil, string
+    local name, idx = expr:match(patterns.variable) ---@type string?, string
     if name then return getenv(name, idx) end
     -- Set or update a variable
-    ---@type string|nil, string, string, string
+    ---@type string?, string, string, string
     local name, idx, ret, lit = expr:match(patterns.assign)
     if (name and idx == "") then return Var_assign(name, lit, ret) end
     -- Include an external file
-    local path = expr:match(patterns.include) ---@type string|nil
+    local path = expr:match(patterns.include) ---@type string?
     if path and path ~= "" then return Var_include(resolve_path(path, base_dir)) end
 end
 
@@ -341,6 +348,8 @@ function Reader(input, reader_options)
     for i, file in ipairs(input) do  -- ipairs iterates table elements in order
         local format = specified_format or pandoc.format.from_path(file.name) or "markdown"
         local a = os.clock()
+        env_overrides["__name__"] = pandoc.path.filename(file.name)
+        env_overrides["__stem__"] = stem(file.name)
         local text = replace_vars(file.text, file.name)
         io.stderr:write(string.format("%d %s (%s): variables resolved in %.6fs\n",
                             i, file.name, format, os.clock() - a))
